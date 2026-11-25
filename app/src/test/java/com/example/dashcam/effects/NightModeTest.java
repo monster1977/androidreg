@@ -6,13 +6,13 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/** Профили ночного режима: значение по умолчанию и монотонность ступеней. */
+/** Профили ночного режима: шкала 0…10, значение по умолчанию и монотонность ступеней. */
 public class NightModeTest {
 
     @Test
-    public void defaultRepeatsAutoBrightOf144to148() {
+    public void defaultRepeatsAutoBrightOf144to149() {
         NightMode mode = NightMode.of(NightMode.DEFAULT);
-        assertEquals(NightMode.NORMAL, NightMode.DEFAULT);
+        assertEquals(4, NightMode.DEFAULT);
         assertEquals(70f, mode.targetY, 0.001f);
         assertEquals(60f, mode.onY, 0.001f);
         assertEquals(88f, mode.offY, 0.001f);
@@ -23,16 +23,30 @@ public class NightModeTest {
 
     @Test
     public void outOfRangeClampsToNearestLevel() {
-        assertSame(NightMode.of(NightMode.MINIMAL), NightMode.of(-5));
-        assertSame(NightMode.of(NightMode.MAXIMUM), NightMode.of(99));
+        assertSame(NightMode.of(NightMode.OFF), NightMode.of(-5));
+        assertSame(NightMode.of(NightMode.MAX), NightMode.of(99));
     }
 
     @Test
-    public void sevenLevelsAreOffered() {
-        assertEquals(7, NightMode.COUNT);
+    public void elevenLevelsAreOffered() {
+        assertEquals(11, NightMode.COUNT);
+        assertEquals(0, NightMode.OFF);
+        assertEquals(10, NightMode.MAX);
         for (int level = 0; level < NightMode.COUNT; level++) {
             assertEquals(level, NightMode.of(level).level);
         }
+    }
+
+    @Test
+    public void zeroLevelTurnsGainOff() {
+        assertEquals(1.0f, NightMode.of(NightMode.OFF).maxGain, 0.001f);
+    }
+
+    @Test
+    public void maximumLevelIsTheStrongest() {
+        NightMode max = NightMode.of(NightMode.MAX);
+        assertEquals(6.0f, max.maxGain, 0.001f);
+        assertTrue(max.maxGain > NightMode.of(NightMode.MAX - 1).maxGain);
     }
 
     @Test

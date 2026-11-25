@@ -25,9 +25,11 @@ public final class Prefs {
     public static final String KEY_TIMESTAMP = "timestamp";        // дата/время на видео
     public static final String KEY_GPS = "gps";                    // координаты на видео
     public static final String KEY_AUTO_BRIGHT = "auto_bright";    // автояркость в сумерках
-    public static final String KEY_NIGHT_LEVEL = "night_level";    // 0…6, агрессивность автояркости
+    public static final String KEY_NIGHT_LEVEL = "night_level";    // 0…10, агрессивность автояркости
     /** Ступени ночного режима 1.49 пересчитаны из четырёх в семь; ставим один раз. */
     public static final String KEY_NIGHT_LEVEL_V2 = "night_level_v2";
+    /** Ступени ночного режима 1.50 пересчитаны из семи в одиннадцать (0…10); ставим один раз. */
+    public static final String KEY_NIGHT_LEVEL_V3 = "night_level_v3";
     public static final String KEY_AUTO_START_CHARGE = "auto_start_charge";
     /** Открывать приложение при разблокировке телефона. */
     public static final String KEY_AUTO_OPEN_ON_UNLOCK = "auto_open_on_unlock";
@@ -180,51 +182,84 @@ public final class Prefs {
     }
 
     /**
-     * Ступень «ночного режима» (агрессивность автояркости): 0 — минимальный, 1 — мягкий,
-     * 2 — умеренный, 3 — средний (поведение 1.44–1.48), 4 — сильный, 5 — очень сильный,
-     * 6 — максимальный. Значение вне диапазона прижимается.
+     * Ступень «ночного режима» (агрессивность автояркости) по шкале 0…10:
+     * 0 — усиление выключено, 4 — поведение 1.44–1.49 (3×), 10 — максимальное усиление.
+     * Значение вне диапазона прижимается.
      */
     public static int nightLevel(Context context) {
-        return NightMode.clamp(get(context).getInt(KEY_NIGHT_LEVEL, migratedNightLevel(context)));
+        SharedPreferences sp = get(context);
+        if (!sp.getBoolean(KEY_NIGHT_LEVEL_V3, false)) {
+            return migratedNightLevel(context);
+        }
+        return NightMode.clamp(sp.getInt(KEY_NIGHT_LEVEL, NightMode.DEFAULT));
     }
 
     public static void setNightLevel(Context context, int level) {
         get(context).edit().putInt(KEY_NIGHT_LEVEL, NightMode.clamp(level))
-                .putBoolean(KEY_NIGHT_LEVEL_V2, true).apply();
+                .putBoolean(KEY_NIGHT_LEVEL_V2, true)
+                .putBoolean(KEY_NIGHT_LEVEL_V3, true).apply();
     }
 
     /**
-     * Пересчёт ступени, сохранённой в 1.48 (было четыре ступени: 0 мягкий, 1 средний,
-     * 2 сильный, 3 максимальный). Индексы в семиступенчатой шкале 1.49 другие, поэтому без
-     * пересчёта выбранный ранее режим сместился бы («Средний» стал бы «Умеренным»).
-     * Делается один раз: после пересчёта ставится {@link #KEY_NIGHT_LEVEL_V2}.
+     * Пересчёт сохранённой ступени в одиннадцатиступенчатую шкалу 1.50 (0…10).
+     *
+     * <p>Учитываются две старые шкалы: 1.48 — четыре ступени (0 мягкий, 1 средний, 2 сильный,
+     * 3 максимальный) и 1.49 — семь ступеней (0…6). Пересчёт идёт по смыслу профиля, чтобы
+     * привычная картинка не сместилась молча: «Средний» обеих старых шкал становится ступенью
+     * {@link NightMode#DEFAULT} (3×). Делается один раз: после пересчёта ставится
+     * {@link #KEY_NIGHT_LEVEL_V3}.</p>
      */
     private static int migratedNightLevel(Context context) {
         SharedPreferences sp = get(context);
-        if (sp.getBoolean(KEY_NIGHT_LEVEL_V2, false)) {
-            return NightMode.DEFAULT;
-        }
-        if (!sp.contains(KEY_NIGHT_LEVEL)) {
-            return NightMode.DEFAULT;   // настройки вообще не трогали
-        }
-        int stored = sp.getInt(KEY_NIGHT_LEVEL, NightMode.NORMAL);
         int mapped;
-        switch (stored) {
-            case 0:
-                mapped = NightMode.SOFT;
-                break;
-            case 1:
-                mapped = NightMode.NORMAL;
-                break;
-            case 2:
-                mapped = NightMode.STRONG;
-                break;
-            default:
-                mapped = NightMode.MAXIMUM;
-                break;
+        if (!sp.contains(KEY_NIGHT_LEVEL)) {
+            mapped = NightMode.DEFAULT;   // настройки вообще не трогали
+        } else {
+            int stored = sp.getInt(KEY_NIGHT_LEVEL, NightMode.DEFAULT);
+            if (!sp.getBoolean(KEY_NIGHT_LEVEL_V2, false)) {
+                mapped = fromFourLevels(stored);   // шкала 1.48
+            } else {
+                mapped = fromSevenLevels(stored);  // шкала 1.49
+            }
         }
-        sp.edit().putInt(KEY_NIGHT_LEVEL, mapped).putBoolean(KEY_NIGHT_LEVEL_V2, true).apply();
+        sp.edit().putInt(KEY_NIGHT_LEVEL, mapped)
+                .putBoolean(KEY_NIGHT_LEVEL_V2, true)
+                .putBoolean(KEY_NIGHT_LEVEL_V3, true).apply();
         return mapped;
+    }
+
+    /** 1.48 (0…3) → 1.50 (0…10) по совпадению профиля. */
+    private static int fromFourLevels(int level) {
+        switch (Math.max(0, Math.min(3, level))) {
+            case 0:
+                return 2;    // «Мягкий» 1.48 (2×)
+            case 1:
+                return 4;    // «Средний» 1.48 = поведение 1.44–1.48 (3×)
+            case 2:
+                return 7;    // «Сильный» 1.48 (4,5×)
+            default:
+                return 10;   // «Максимальный» 1.48 (6×)
+        }
+    }
+
+    /** 1.49 (0…6) → 1.50 (0…10) по совпадению профиля. */
+    private static int fromSevenLevels(int level) {
+        switch (Math.max(0, Math.min(6, level))) {
+            case 0:
+                return 1;    // «Минимальный» (1,4×)
+            case 1:
+                return 2;    // «Мягкий» (2×)
+            case 2:
+                return 3;    // «Умеренный» (2,5×)
+            case 3:
+                return 4;    // «Средний» (3×)
+            case 4:
+                return 7;    // «Сильный» (4,5×)
+            case 5:
+                return 9;    // «Очень сильный» (5,2×)
+            default:
+                return 10;   // «Максимальный» (6×)
+        }
     }
 
     /** Начинать запись автоматически при подключении зарядки. */

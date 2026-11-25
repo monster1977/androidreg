@@ -234,7 +234,7 @@ public final class BrightnessOverlayProcessor implements SurfaceProcessor,
     }
 
     /**
-     * Задаёт ступень ночного режима (0 — минимальный … {@link NightMode#COUNT}-1 — максимальный).
+     * Задаёт ступень ночного режима (0 — усиление выключено … {@link NightMode#MAX} — максимум).
      * Влияет только на пороги и предельное усиление; действует на следующей оценке кадра.
      * Безопасно вызывать из любого потока.
      */
@@ -388,6 +388,16 @@ public final class BrightnessOverlayProcessor implements SurfaceProcessor,
             return;
         }
 
+        final NightMode mode = mNightMode;
+        // Ступень 0 — усиление выключено: кадр не осветляем и не тратим замер яркости.
+        if (mode.maxGain <= 1.0f) {
+            mBrightness = 1.0f;
+            mLastMeanLuma = -1;
+            mSmoothedLuma = -1f;
+            mBrightening = false;
+            return;
+        }
+
         long now = SystemClock.elapsedRealtime();
         if (now - mLastEvalAt < AUTO_BRIGHT_EVAL_INTERVAL_MS) {
             return;
@@ -399,7 +409,6 @@ public final class BrightnessOverlayProcessor implements SurfaceProcessor,
             return;
         }
         mLastMeanLuma = luma;
-        final NightMode mode = mNightMode;
         // Сглаживаем: одиночный тёмный/светлый кадр (тень, фары) не должен менять усиление.
         mSmoothedLuma = mSmoothedLuma < 0
                 ? luma
