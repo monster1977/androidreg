@@ -302,6 +302,9 @@ public class MainActivity extends AppCompatActivity
         mapOverlay = findViewById(R.id.mapOverlay);
         mapVideoWindow = findViewById(R.id.mapVideoWindow);
         mapPreviewView = findViewById(R.id.mapPreviewView);
+        // Окно видео 4:3 (как поток камеры 4:3): FIT_CENTER показывает весь кадр без обрезки,
+        // даже если пропорции окна и потока разойдутся на доли пикселя.
+        mapPreviewView.setScaleType(PreviewView.ScaleType.FIT_CENTER);
         // CDN OpenStreetMap блокирует User-Agent с префиксом «com.example.» (пакет-заглушка)
         // как тестовый/подставной. Поэтому не используем getPackageName(), а задаём фиксированный
         // идентификатор приложения + URL репозитория для контакта (требование policy OSM tiles).
@@ -1240,9 +1243,16 @@ public class MainActivity extends AppCompatActivity
 
     private void attachPreview() {
         // В режиме карты камера привязана к маленькому окну, иначе — к основному PreviewView.
-        PreviewView target = mapMode ? mapPreviewView : previewView;
-        if (service != null && service.getPreview() != null && target != null) {
-            service.getPreview().setSurfaceProvider(target.getSurfaceProvider());
+        if (service != null && service.getPreview() != null) {
+            PreviewView target = mapMode ? mapPreviewView : previewView;
+            if (target != null) {
+                service.getPreview().setSurfaceProvider(target.getSurfaceProvider());
+            }
+        } else if (gestureWatcher != null) {
+            // Дежурный режим (запись не идёт): камера у GestureWatcher. В режиме карты
+            // показываем её в маленьком окне, при выходе возвращаем на основной экран.
+            PreviewView target = mapMode ? mapPreviewView : gesturePreviewView;
+            gestureWatcher.switchPreview(target);
         }
     }
 
@@ -1279,10 +1289,11 @@ public class MainActivity extends AppCompatActivity
             return;
         }
         mapMode = true;
-        // Маленькое окно видео: ширина = screenWidth/6, соотношение 4:3, слева по вертикали по центру.
+        // Маленькое окно видео: ширина = screenWidth/6, соотношение 4:3 (как отдаёт камера:
+        // 640x480 / 960x720, ширина больше высоты), слева по вертикали по центру.
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int windowWidth = screenWidth / 6;
-        int windowHeight = windowWidth * 4 / 3;
+        int windowHeight = windowWidth * 3 / 4;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mapVideoWindow.getLayoutParams();
         lp.width = windowWidth;
         lp.height = windowHeight;

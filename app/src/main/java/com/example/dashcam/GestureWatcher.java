@@ -76,7 +76,8 @@ final class GestureWatcher {
 
     private final LifecycleOwner owner;
     private final Context context;
-    private final PreviewView previewView;
+    private PreviewView previewView;
+    private Preview preview;
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -215,7 +216,7 @@ final class GestureWatcher {
 
     private void bindFrontCamera() {
         try {
-            Preview preview = new Preview.Builder().build();
+            preview = new Preview.Builder().build();
             preview.setSurfaceProvider(previewView.getSurfaceProvider());
 
             ImageAnalysis analysis = new ImageAnalysis.Builder()
@@ -234,6 +235,20 @@ final class GestureWatcher {
         } catch (Exception e) {
             Log.w(TAG, "Не удалось открыть фронтальную камеру", e);
             retryBind();
+        }
+    }
+
+    /**
+     * Переключает окно показа фронтальной камеры (режим карты — маленькое окно, иначе основной
+     * экран). Если камера ещё не привязана, новый PreviewView будет использован при привязке.
+     */
+    void switchPreview(PreviewView view) {
+        if (view == null || released) {
+            return;
+        }
+        previewView = view;
+        if (preview != null) {
+            preview.setSurfaceProvider(view.getSurfaceProvider());
         }
     }
 
