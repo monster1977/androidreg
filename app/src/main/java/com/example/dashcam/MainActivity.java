@@ -294,8 +294,9 @@ public class MainActivity extends AppCompatActivity
         mapOverlay = findViewById(R.id.mapOverlay);
         mapVideoWindow = findViewById(R.id.mapVideoWindow);
         mapPreviewView = findViewById(R.id.mapPreviewView);
-        // osmdroid требует user agent с именем пакета (иначе сервер режет запросы).
-        Configuration.getInstance().setUserAgentValue(getPackageName());
+        // OSM tile-сервер режет запросы без контакта разработчика → добавляем URL репозитория.
+        Configuration.getInstance().setUserAgentValue(
+                getPackageName() + " (https://github.com/monster1977/androidreg)");
         mapView = findViewById(R.id.mapView);
         mapView.setTileSource(TileSourceFactory.MAPNIK);
         mapView.setMultiTouchControls(true);
