@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Маркер машины на карте: белое кольцо, синий круг, вид сверху на автомобиль. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Белое кольцо -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,0 A12,12 0 0 1 12,24 A12,12 0 0 1 12,0 Z" />
+    <!-- Синий круг -->
+    <path
+        android:fillColor="#3B6DF6"
+        android:pathData="M12,1.5 A10.5,10.5 0 0 1 12,22.5 A10.5,10.5 0 0 1 12,1.5 Z" />
+    <!-- Кузов машины (вид сверху, мордой вверх) -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M10,5.5 h4 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 h-4 a2,2 0 0 1 -2,-2 v-9 a2,2 0 0 1 2,-2 z" />
+    <!-- Лобовое стекло -->
+    <path
+        android:fillColor="#3B6DF6"
+        android:pathData="M9.5,8 h5 v2.5 h-5 z" />
+    <!-- Заднее стекло -->
+    <path
+        android:fillColor="#3B6DF6"
+        android:pathData="M9.5,14 h5 v2 h-5 z" />
+</vector>

@@ -10,6 +10,9 @@ import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,9 +25,11 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -40,6 +45,11 @@ import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 
 import com.google.android.material.navigation.NavigationView;
+
+import org.osmdroid.config.Configuration;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -83,6 +93,15 @@ public class MainActivity extends AppCompatActivity
     private ImageButton buttonRecord;
     private DrawerLayout drawerLayout;
     private NavigationView navigationView;
+
+    // Режим «Карта» (1.51): полноэкранная OSM-карта с машиной по центру
+    // и маленьким окном видео слева (ширина = screenWidth/6, 4:3).
+    private boolean mapMode;
+    private MapView mapView;
+    private View mapOverlay;
+    private View mapVideoWindow;
+    private PreviewView mapPreviewView;
+    private LocationManager locationManager;
 
     /** Дежурный режим: фронтальная камера ждёт жест «V», пока запись остановлена. */
     private GestureWatcher gestureWatcher;
@@ -272,6 +291,14 @@ public class MainActivity extends AppCompatActivity
         buttonRecord = findViewById(R.id.buttonRecord);
         drawerLayout = findViewById(R.id.drawerLayout);
         navigationView = findViewById(R.id.navigationView);
+        mapOverlay = findViewById(R.id.mapOverlay);
+        mapVideoWindow = findViewById(R.id.mapVideoWindow);
+        mapPreviewView = findViewById(R.id.mapPreviewView);
+        // osmdroid требует user agent с именем пакета (иначе сервер режет запросы).
+        Configuration.getInstance().setUserAgentValue(getPackageName());
+        mapView = findViewById(R.id.mapView);
+        mapView.setTileSource(TileSourceFactory.MAPNIK);
+        mapView.setMultiTouchControls(true);
 
         // Статус и занятое место живут в шапке меню — берём их из уже надутого header view.
         View header = navigationView.getHeaderView(0);
@@ -301,7 +328,9 @@ public class MainActivity extends AppCompatActivity
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                if (mapMode) {
+                    exitMapMode();
+                } else if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
                     drawerLayout.closeDrawer(GravityCompat.START);
                 } else {
                     setEnabled(false);
@@ -364,6 +393,8 @@ public class MainActivity extends AppCompatActivity
             toggleAutostart();
         } else if (id == R.id.action_orientation) {
             toggleOrientation();
+        } else if (id == R.id.action_map) {
+            enterMapMode();
         } else if (id == R.id.action_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
         }
@@ -446,6 +477,21 @@ public class MainActivity extends AppCompatActivity
         ensureSsidPermission();
         // Настройки могли поменять автозапуск — вернём меню в актуальное состояние.
         syncAutostartMenu();
+        // Режим карты: возобновляем тайлы и GPS после возвращения на экран.
+        if (mapMode) {
+            mapView.onResume();
+            startMapLocation();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Режим карты: на уходе с экрана останавливаем тайлы и GPS.
+        if (mapMode) {
+            stopMapLocation();
+            mapView.onPause();
+        }
     }
 
     @Override
@@ -1173,8 +1219,10 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void attachPreview() {
-        if (service != null && service.getPreview() != null && previewView != null) {
-            service.getPreview().setSurfaceProvider(previewView.getSurfaceProvider());
+        // В режиме карты камера привязана к маленькому окну, иначе — к основному PreviewView.
+        PreviewView target = mapMode ? mapPreviewView : previewView;
+        if (service != null && service.getPreview() != null && target != null) {
+            service.getPreview().setSurfaceProvider(target.getSurfaceProvider());
         }
     }
 
@@ -1183,6 +1231,101 @@ public class MainActivity extends AppCompatActivity
             service.getPreview().setSurfaceProvider(null);
         }
     }
+
+    // ---------------------------------------------------------------- режим карты
+
+    /**
+     * Переключается в полноэкранный режим карты (1.51): OSM-карта с машиной по центру
+     * и маленьким окном видео слева. Выход — кнопка «назад».
+     */
+    private void enterMapMode() {
+        if (mapMode) {
+            return;
+        }
+        mapMode = true;
+        // Маленькое окно видео: ширина = screenWidth/6, соотношение 4:3, слева по вертикали по центру.
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int windowWidth = screenWidth / 6;
+        int windowHeight = windowWidth * 4 / 3;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mapVideoWindow.getLayoutParams();
+        lp.width = windowWidth;
+        lp.height = windowHeight;
+        lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        mapVideoWindow.setLayoutParams(lp);
+
+        mapOverlay.setVisibility(View.VISIBLE);
+        // Перепривязываем камеру из основного кадра в маленькое окно.
+        attachPreview();
+        mapView.onResume();
+        startMapLocation();
+    }
+
+    private void exitMapMode() {
+        if (!mapMode) {
+            return;
+        }
+        mapMode = false;
+        mapOverlay.setVisibility(View.GONE);
+        stopMapLocation();
+        mapView.onPause();
+        // Возвращаем камеру в основной PreviewView.
+        attachPreview();
+    }
+
+    private void startMapLocation() {
+        if (!hasLocationPermission()) {
+            // Без разрешения карта просто стоит на последнем месте.
+            return;
+        }
+        if (locationManager == null) {
+            locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        }
+        if (locationManager == null) {
+            return;
+        }
+        try {
+            Location last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            if (last == null) {
+                last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            }
+            if (last != null) {
+                onMapLocation(last);
+            }
+            // Своя подписка на уровне активности: служба GPS может быть выключена настройками.
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER,
+                    1000L, 0f, mapLocationListener);
+            locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER,
+                    1000L, 0f, mapLocationListener);
+        } catch (SecurityException e) {
+            Log.w(TAG, "startMapLocation: нет разрешения на геолокацию", e);
+        }
+    }
+
+    private void stopMapLocation() {
+        if (locationManager != null) {
+            try {
+                locationManager.removeUpdates(mapLocationListener);
+            } catch (SecurityException ignored) {
+                // Разрешение отозвано — отписка уже не нужна.
+            }
+        }
+    }
+
+    private void onMapLocation(Location location) {
+        if (!mapMode) {
+            return;
+        }
+        // Машина по центру: карта панорамируется под текущую точку.
+        GeoPoint point = new GeoPoint(location.getLatitude(), location.getLongitude());
+        mapView.getController().setCenter(point);
+    }
+
+    private final LocationListener mapLocationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location location) {
+            onMapLocation(location);
+        }
+    };
 
     // ---------------------------------------------------------------- ui
 

@@ -101,6 +101,43 @@
             android:scaleType="centerInside"
             android:src="@drawable/ic_record"
             app:tint="@color/white" />
+
+        <!-- Режим «Карта»: полноэкранная OSM-карта, машина по центру,
+             видео с камеры в маленьком окне слева. Управление размерами — в коде. -->
+        <FrameLayout
+            android:id="@+id/mapOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/black"
+            android:visibility="gone">
+
+            <org.osmdroid.views.MapView
+                android:id="@+id/mapView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <!-- Иконка машины: центр экрана = позиция авто -->
+            <ImageView
+                android:id="@+id/carMarker"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/action_map"
+                android:src="@drawable/ic_car_marker" />
+
+            <!-- Маленькое окно видео: ширина = screenWidth/6, слева по центру, 4:3 -->
+            <FrameLayout
+                android:id="@+id/mapVideoWindow"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:background="@color/black">
+
+                <androidx.camera.view.PreviewView
+                    android:id="@+id/mapPreviewView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </FrameLayout>
+        </FrameLayout>
     </FrameLayout>
 
     <com.google.android.material.navigation.NavigationView
