@@ -54,6 +54,8 @@ public final class Prefs {
     /** Служебное: когда был последний зафиксированный удар и сколько их было. */
     public static final String KEY_IMPACT_AT = "impact_at";
     public static final String KEY_IMPACT_COUNT = "impact_count";
+    /** Служебный флаг: кэш тайлов карты очищен после исправления User-Agent (1.51.2). */
+    public static final String KEY_MAP_CACHE_PURGED = "map_cache_purged";
 
     /**
      * Служебный флаг (не настройка): пользователь хочет, чтобы запись шла. Нужен, чтобы
@@ -442,6 +444,15 @@ public final class Prefs {
     public static void setRecordingDesired(Context context, boolean value) {
         // commit(), а не apply(): флаг должен пережить внезапное убийство процесса.
         get(context).edit().putBoolean(KEY_RECORDING_DESIRED, value).commit();
+    }
+
+    /** true — тайлы-заглушки «403» из 1.51.0–1.51.1 уже вычищены из кэша osmdroid. */
+    public static boolean mapCachePurged(Context context) {
+        return get(context).getBoolean(KEY_MAP_CACHE_PURGED, false);
+    }
+
+    public static void setMapCachePurged(Context context) {
+        get(context).edit().putBoolean(KEY_MAP_CACHE_PURGED, true).apply();
     }
 }
 

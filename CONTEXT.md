@@ -1,7 +1,7 @@
 # Контекст проекта Dashcam (Авторегистратор)
 
 > Файл для продолжения работы: любая новая сессия начинает с него, без повторного анализа.
-> Обновлять после каждой итерации работ. Дата последнего обновления: **2026-12-16** (v1.51).
+> Обновлять после каждой итерации работ. Дата последнего обновления: **2026-12-17** (v1.51.2).
 
 ## 1. Где что лежит
 
@@ -48,8 +48,8 @@ gradlew :app:testDebugUnitTest                 # юнит-тесты чисто�
 ## 3. Версионность (правило, выполнять самому)
 
 Перед release-сборкой поднять в `app/build.gradle`:
-- `versionCode` +1 (сейчас **52**)
-- `versionName` +0.1 (сейчас **"1.51"**)
+- `versionCode` +1 (сейчас **54**)
+- `versionName` +0.1 (сейчас **"1.51.2"**)
 
 APK именуется `dashcam-v<versionName>-release.apk` и doLast-копией уходит в `dist/`
 (старые версии не затираются). Строку добавить в `CHANGELOG.md`.
@@ -805,8 +805,9 @@ OpenStreetMap со значком машины в центре; позиция �
 **Как устроено.**
 
 1. **Движок карты.** `org.osmdroid:osmdroid-android:6.1.20` — без API-ключей, тайлы OSM с
-   офлайн-кэшем. В `onCreate` обязателен `Configuration.getInstance().setUserAgentValue(getPackageName())`,
-   иначе osmdroid кидает исключение при первом запросе тайлов.
+   офлайн-кэшем. В `onCreate` обязателен `Configuration.getInstance().setUserAgentValue(...)`;
+   с 1.51.2 — фиксированный `androidreg (https://github.com/monster1977/androidreg)`, а не
+   `getPackageName()` (блокировка `com.example.*` — см. §5.16).
 2. **Оверлей в `activity_main.xml`** (`mapOverlay`, initially gone): полноэкранный
    `MapView` + значок машины `carMarker` (центр экрана, `ic_car_marker.xml` — 44dp: белый
    обод, синяя окружность #3B6DF6, вид машины сверху) + маленький `FrameLayout`
@@ -832,6 +833,41 @@ OpenStreetMap со значком машины в центре; позиция �
 держится поведение смены камеры в режиме карты. `Prefs.gps` и GPS карты независимы: отключение
 метки в записи не должно глушить карту. osmdroid не обновлять без проверки совместимости с
 compileSdk 35 / AGP.
+
+## 5.16. Карта: блокировка OSM-тайлов, кэш и масштаб — 1.51.1–1.51.2
+
+**Симптом.** После 1.51 карта показывала вместо тайлов сетку картинок «403 Access blocked»
+(«App is not following the tile usage policy…»), хотя HTTP-код ответа был 200.
+
+**Причина.** CDN OpenStreetMap (Fastly WAF) на User-Agent с префиксом `com.example.`
+отвечает HTTP 200 + заголовком `x-blocked` + картинкой-заглушкой (~6725 байт) вместо тайла
+(настоящий тайл z13 — ~24 КБ). Это правило по UA: `com.example.dashcam` (с URL и без) и
+`com.example.foo` блокируются, `com.example` без продолжения, `com.foo.bar` — нет;
+`androidreg (https://github.com/monster1977/androidreg)` проходит (curl по заголовку
+`x-blocked`, z13 и z15). Пакет-заглушка `com.example.*` считается тестовым/подставным.
+1.51.1 (`getPackageName() + " (…)"`) не помог: префикс оставался.
+
+**Что сделано (1.51.2).**
+1. `MainActivity` (onCreate, до создания `MapView`): фиксированный User-Agent
+   `androidreg (https://github.com/monster1977/androidreg)` — не `getPackageName()`.
+2. Одноразовая очистка кэша тайлов osmdroid (`Prefs.KEY_MAP_CACHE_PURGED`, `mapCachePurged`):
+   `deleteRecursively(Configuration.getInstance().getOsmdroidTileCache(this))`. Кэш лежит
+   внутри приложения (БД `cache.db` `SqlTileWriter`), поэтому «Очистить кэш» в настройках
+   Android его не трогает — без однократной очистки у обновившихся с 1.51/1.51.1 заглушки
+   «403» оставались бы на карте.
+3. Масштаб: в `enterMapMode()` добавлен `setZoom(17.0)` (`MAP_DEFAULT_ZOOM`). В 1.51
+   `setZoom` не было вовсе — карта открывалась на зуме 0 (вся планета).
+4. Центр по умолчанию — Тюмень (`MAP_DEFAULT_LAT/LON = 57.1522, 65.5272`): в `onCreate` и
+   `enterMapMode()` `setCenter(...)`; последний известный фикс применяется только если он не
+   старше 10 минут (`isFreshFix`, `MAP_LAST_FIX_MAX_AGE_MS`), иначе карта остаётся на Тюмени.
+   Свежий live-фикс, как и раньше, центрирует карту на машине (`onMapLocation`).
+
+**Проверено на телефоне (1.51.2, versionCode 54, BV6600Pro).** После установки поверх 1.51.1
+кэш очистился, с новым UA загрузились настоящие тайлы OSM; карта — Тюмень, зум 17, машина
+по центру, окно видео слева. Новый UA в dex APK есть, старого нет.
+
+**На будущее.** UA для OSM должен проходить проверку `curl` по `x-blocked` (а не по коду
+ответа); не возвращать `getPackageName()` в UA. При смене UA — поднимать флаг очистки кэша.
 
 ## 5a. Сделано ранее (v1.26) — блок P1: мягкое осветление, автояркость, качества
 

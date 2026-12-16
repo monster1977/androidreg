@@ -51,6 +51,7 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
 import org.osmdroid.util.GeoPoint;
 import org.osmdroid.views.MapView;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -71,6 +72,13 @@ public class MainActivity extends AppCompatActivity
             "com.example.dashcam.action.START_FROM_IDLE";
     /** Пауза между отпусканием фронтальной камеры и открытием основной. */
     private static final long CAMERA_HANDOFF_MS = 300L;
+    /** Масштаб карты при входе в режим «Карта»: 17 — улицы вокруг машины (без setZoom MapView открывается на зуме 0). */
+    private static final double MAP_DEFAULT_ZOOM = 17.0;
+    /** Центр карты по умолчанию, пока нет свежего GPS-фикса: Тюмень, Россия (телефон в помещении). */
+    private static final double MAP_DEFAULT_LAT = 57.1522;
+    private static final double MAP_DEFAULT_LON = 65.5272;
+    /** Last-known фикс старше 10 минут не применяем — карта остаётся на центре по умолчанию. */
+    private static final long MAP_LAST_FIX_MAX_AGE_MS = 10 * 60 * 1000L;
     /** Сколько ждём фактического старта записи перед открытием 2ГИС. */
     private static final long TWO_GIS_RECORD_TIMEOUT_MS = 30_000L;
     /** Пауза перед переходом в дежурный режим: сервис должен успеть финализировать файл. */
@@ -294,12 +302,23 @@ public class MainActivity extends AppCompatActivity
         mapOverlay = findViewById(R.id.mapOverlay);
         mapVideoWindow = findViewById(R.id.mapVideoWindow);
         mapPreviewView = findViewById(R.id.mapPreviewView);
-        // OSM tile-сервер режет запросы без контакта разработчика → добавляем URL репозитория.
+        // CDN OpenStreetMap блокирует User-Agent с префиксом «com.example.» (пакет-заглушка)
+        // как тестовый/подставной. Поэтому не используем getPackageName(), а задаём фиксированный
+        // идентификатор приложения + URL репозитория для контакта (требование policy OSM tiles).
         Configuration.getInstance().setUserAgentValue(
-                getPackageName() + " (https://github.com/monster1977/androidreg)");
+                "androidreg (https://github.com/monster1977/androidreg)");
+        // 1.51.0–1.51.1: osmdroid успел закэшировать тайлы-заглушки «403 Access blocked»
+        // (из-за User-Agent с префиксом com.example.*). После исправления UA чистим кэш
+        // тайлов один раз, иначе заглушки останутся на карте до истечения срока хранения.
+        if (!Prefs.mapCachePurged(this)) {
+            deleteRecursively(Configuration.getInstance().getOsmdroidTileCache(this));
+            Prefs.setMapCachePurged(this);
+        }
         mapView = findViewById(R.id.mapView);
         mapView.setTileSource(TileSourceFactory.MAPNIK);
         mapView.setMultiTouchControls(true);
+        // Пока нет GPS-фикса — показываем Тюмень (иначе MapView стоял бы на нулевой точке у Африки).
+        mapView.getController().setCenter(new GeoPoint(MAP_DEFAULT_LAT, MAP_DEFAULT_LON));
 
         // Статус и занятое место живут в шапке меню — берём их из уже надутого header view.
         View header = navigationView.getHeaderView(0);
@@ -1235,6 +1254,22 @@ public class MainActivity extends AppCompatActivity
 
     // ---------------------------------------------------------------- режим карты
 
+    /** Рекурсивно удаляет файл или каталог (кэш тайлов osmdroid). */
+    private static void deleteRecursively(File f) {
+        if (f == null || !f.exists()) {
+            return;
+        }
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteRecursively(child);
+            }
+        }
+        if (!f.delete()) {
+            Log.w(TAG, "Не удалось удалить " + f.getAbsolutePath());
+        }
+    }
+
     /**
      * Переключается в полноэкранный режим карты (1.51): OSM-карта с машиной по центру
      * и маленьким окном видео слева. Выход — кнопка «назад».
@@ -1258,6 +1293,9 @@ public class MainActivity extends AppCompatActivity
         // Перепривязываем камеру из основного кадра в маленькое окно.
         attachPreview();
         mapView.onResume();
+        mapView.getController().setZoom(MAP_DEFAULT_ZOOM);
+        // Стартовая позиция — Тюмень; свежий GPS-фикс (last known или live) сразу перецентрирует на машину.
+        mapView.getController().setCenter(new GeoPoint(MAP_DEFAULT_LAT, MAP_DEFAULT_LON));
         startMapLocation();
     }
 
@@ -1289,7 +1327,7 @@ public class MainActivity extends AppCompatActivity
             if (last == null) {
                 last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
             }
-            if (last != null) {
+            if (last != null && isFreshFix(last)) {
                 onMapLocation(last);
             }
             // Своя подписка на уровне активности: служба GPS может быть выключена настройками.
@@ -1310,6 +1348,12 @@ public class MainActivity extends AppCompatActivity
                 // Разрешение отозвано — отписка уже не нужна.
             }
         }
+    }
+
+    /** Свежий ли фикс: старые last-known (часы/дни) не должны уводить карту из центра по умолчанию. */
+    private static boolean isFreshFix(Location location) {
+        long ageMs = (SystemClock.elapsedRealtimeNanos() - location.getElapsedRealtimeNanos()) / 1_000_000L;
+        return ageMs >= 0 && ageMs <= MAP_LAST_FIX_MAX_AGE_MS;
     }
 
     private void onMapLocation(Location location) {
