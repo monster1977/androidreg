@@ -89,19 +89,6 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/buttonRecord"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
-            android:layout_gravity="bottom|end"
-            android:layout_margin="16dp"
-            android:background="@drawable/bg_record_button"
-            android:backgroundTint="@color/record_idle"
-            android:contentDescription="@string/action_record"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_record"
-            app:tint="@color/white" />
-
         <!-- Режим «Карта»: полноэкранная OSM-карта, машина по центру,
              видео с камеры в маленьком окне слева. Управление размерами — в коде. -->
         <FrameLayout
@@ -138,6 +125,20 @@
                     android:layout_height="match_parent" />
             </FrameLayout>
         </FrameLayout>
+
+        <!-- Кнопка записи поверх карты: то же место справа внизу, что и на полном экране -->
+        <ImageButton
+            android:id="@+id/buttonRecord"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="16dp"
+            android:background="@drawable/bg_record_button"
+            android:backgroundTint="@color/record_idle"
+            android:contentDescription="@string/action_record"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_record"
+            app:tint="@color/white" />
     </FrameLayout>
 
     <com.google.android.material.navigation.NavigationView
