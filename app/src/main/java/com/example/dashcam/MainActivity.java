@@ -305,6 +305,13 @@ public class MainActivity extends AppCompatActivity
         // Окно видео 4:3 (как поток камеры 4:3): FIT_CENTER показывает весь кадр без обрезки,
         // даже если пропорции окна и потока разойдутся на доли пикселя.
         mapPreviewView.setScaleType(PreviewView.ScaleType.FIT_CENTER);
+        // 1.51.4: в окне карты — TextureView (COMPATIBLE), а не отдельный SurfaceView.
+        // SurfaceView живёт в собственной слое SurfaceFlinger: при смене потока (дежурная
+        // фронтальная камера YUV 960x720 ↔ запись с GL-эффектом RGBA 720x960) SurfaceFlinger
+        // отклонял новые буферы («rejecting buffer: bufWidth=720, bufHeight=960»), и в окне
+        // оставался замерший кадр. TextureView рисуется в окне активности и принимает поток
+        // любого размера/формата.
+        mapPreviewView.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         // CDN OpenStreetMap блокирует User-Agent с префиксом «com.example.» (пакет-заглушка)
         // как тестовый/подставной. Поэтому не используем getPackageName(), а задаём фиксированный
         // идентификатор приложения + URL репозитория для контакта (требование policy OSM tiles).
@@ -592,8 +599,11 @@ public class MainActivity extends AppCompatActivity
         textGestureNow.setText("");
         textGestureNow.setVisibility(View.GONE);
         gesturePanel.setVisibility(View.VISIBLE);
-        gesturePreviewView.setVisibility(View.VISIBLE);
-        gestureWatcher = new GestureWatcher(this, gesturePreviewView, this);
+        updatePreviewVisibility();
+        // В режиме карты фронтальная камера сразу идёт в окно карты, а не в скрытый
+        // полноэкранный gesturePreviewView.
+        PreviewView target = mapMode ? mapPreviewView : gesturePreviewView;
+        gestureWatcher = new GestureWatcher(this, target, this);
         gestureWatcher.start();
         updateUi();
     }
@@ -612,7 +622,7 @@ public class MainActivity extends AppCompatActivity
             gestureWatcher = null;
         }
         gesturePanel.setVisibility(View.GONE);
-        gesturePreviewView.setVisibility(View.GONE);
+        updatePreviewVisibility();
         Log.i(TAG, "Дежурный режим выключен");
     }
 
@@ -1262,6 +1272,18 @@ public class MainActivity extends AppCompatActivity
         }
     }
 
+    /**
+     * Полноэкранные превью видны только вне режима карты; в дежурстве — gesturePreviewView,
+     * иначе — previewView. В режиме карты оба скрыты, иначе SurfaceView под оверлеем
+     * продолжает показывать последний кадр и просвечивает в маленьком окне через «дыру»
+     * SurfaceView (замерший кадр на момент входа в карту).
+     */
+    private void updatePreviewVisibility() {
+        previewView.setVisibility(mapMode ? View.GONE : View.VISIBLE);
+        boolean gestureVisible = idleGestures && !mapMode;
+        gesturePreviewView.setVisibility(gestureVisible ? View.VISIBLE : View.GONE);
+    }
+
     // ---------------------------------------------------------------- режим карты
 
     /** Рекурсивно удаляет файл или каталог (кэш тайлов osmdroid). */
@@ -1300,6 +1322,9 @@ public class MainActivity extends AppCompatActivity
         lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         mapVideoWindow.setLayoutParams(lp);
 
+        // Скрываем полноэкранные превью до показа карты: иначе старый SurfaceView остаётся
+        // видимым под оверлеем и замерший кадр просвечивает в окне видео.
+        updatePreviewVisibility();
         mapOverlay.setVisibility(View.VISIBLE);
         // Перепривязываем камеру из основного кадра в маленькое окно.
         attachPreview();
@@ -1318,7 +1343,8 @@ public class MainActivity extends AppCompatActivity
         mapOverlay.setVisibility(View.GONE);
         stopMapLocation();
         mapView.onPause();
-        // Возвращаем камеру в основной PreviewView.
+        // Сначала возвращаем полноэкранное превью, затем камеру в его PreviewView.
+        updatePreviewVisibility();
         attachPreview();
     }
 
