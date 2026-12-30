@@ -317,6 +317,13 @@ public class MainActivity extends AppCompatActivity
         // идентификатор приложения + URL репозитория для контакта (требование policy OSM tiles).
         Configuration.getInstance().setUserAgentValue(
                 "androidreg (https://github.com/monster1977/androidreg)");
+        // Явно фиксируем каталог osmdroid во внешнем хранилище приложения (внутренняя
+        // память, /storage/emulated/0/...). Без этого osmdroid сам выбирает раздел с
+        // наибольшим свободным местом — на этом телефоне это SD-карта, а её Android/data
+        // недоступен для adb; к тому же выбор пересчитывается при каждом запуске, и
+        // предзагруженные офлайн-тайлы «теряются» при смене заполненности разделов.
+        File osmdroidBase = new File(getExternalFilesDir(null), "osmdroid");
+        Configuration.getInstance().setOsmdroidBasePath(osmdroidBase);
         // 1.51.0–1.51.1: osmdroid успел закэшировать тайлы-заглушки «403 Access blocked»
         // (из-за User-Agent с префиксом com.example.*). После исправления UA чистим кэш
         // тайлов один раз, иначе заглушки останутся на карте до истечения срока хранения.
