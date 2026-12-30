@@ -79,6 +79,12 @@ public class MainActivity extends AppCompatActivity
     private static final double MAP_DEFAULT_LON = 65.5272;
     /** Last-known фикс старше 10 минут не применяем — карта остаётся на центре по умолчанию. */
     private static final long MAP_LAST_FIX_MAX_AGE_MS = 10 * 60 * 1000L;
+    /** Минимальная скорость, при которой курс GPS считается валидным (1 м/с ≈ 3,6 км/ч):
+        на малой скорости курс дрожит и устаревает. */
+    private static final float MAP_BEARING_MIN_SPEED_MS = 1.0f;
+    /** Длительность сопровождения карты: совпадает с интервалом обновлений GPS (1 с),
+        тогда поворот и панорамирование идут плавно и непрерывно. */
+    private static final long MAP_FOLLOW_ANIM_MS = 1000L;
     /** Сколько ждём фактического старта записи перед открытием 2ГИС. */
     private static final long TWO_GIS_RECORD_TIMEOUT_MS = 30_000L;
     /** Пауза перед переходом в дежурный режим: сервис должен успеть финализировать файл. */
@@ -110,6 +116,9 @@ public class MainActivity extends AppCompatActivity
     private View mapVideoWindow;
     private PreviewView mapPreviewView;
     private LocationManager locationManager;
+    /** Последний валидный курс GPS (градусы от севера по часовой); null — ещё не задан.
+        Пока машина стоит или курс неизвестен, карта держит этот угол. */
+    private Float lastMapBearing;
 
     /** Дежурный режим: фронтальная камера ждёт жест «V», пока запись остановлена. */
     private GestureWatcher gestureWatcher;
@@ -1404,9 +1413,33 @@ public class MainActivity extends AppCompatActivity
         if (!mapMode) {
             return;
         }
-        // Машина по центру: карта панорамируется под текущую точку.
+        // Машина по центру: карта панорамируется под текущую точку и, пока машина
+        // движется, поворачивается по курсу движения (bearing из GPS). Иконка машины
+        // мордой вверх и зафиксирована в центре экрана — при повороте карты она сама
+        // оказывается направленной по ходу движения.
         GeoPoint point = new GeoPoint(location.getLatitude(), location.getLongitude());
-        mapView.getController().setCenter(point);
+        mapView.getController().animateTo(point, null, MAP_FOLLOW_ANIM_MS,
+                mapBearingFrom(location), null);
+    }
+
+    /**
+     * Курс GPS (градусы от севера по часовой). Валиден только когда машина движется:
+     * стоя курс устаревает/дрожит, поэтому держим последний известный угол.
+     */
+    private Float mapBearingFrom(Location location) {
+        if (!location.hasSpeed() || location.getSpeed() < MAP_BEARING_MIN_SPEED_MS) {
+            return lastMapBearing;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (location.hasBearing()) {
+                lastMapBearing = location.getBearing();
+            }
+        } else if (location.getBearing() != 0f) {
+            // На API < 26 нет hasBearing(); ноль означает «курс не задан»
+            // (отличить от «строго на север» нельзя).
+            lastMapBearing = location.getBearing();
+        }
+        return lastMapBearing;
     }
 
     private final LocationListener mapLocationListener = new LocationListener() {
